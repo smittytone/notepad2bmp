@@ -98,9 +98,9 @@ void show_help(void);
 */
 char BMP_HEADER[14] = {
     0x42,0x4D,                  // TYPE (BM)
-    0x92,0x10,0x00,0x00,        // FILE SIZE (4096+14+124+8)
+    0x92,0x0F,0x00,0x00,        // FILE SIZE (3840+14+124+8)
     0x00,0x00,0x00,0x00,        // RESERVED
-    0x92,0x00,0x00,0x00         // Offset to the pixel data (14+40+8)
+    0x92,0x00,0x00,0x00         // Offset to the pixel data (14+124+8)
 };
 
 /*
@@ -157,7 +157,7 @@ char DIB_V5_HEADER[124] = {
     0x01,0x00,                  // COLOUR PLANES (1)
     0x01,0x00,                  // BITS PER PIXEL (1)
     0x00,0x00,0x00,0x00,        // COMPRESSION (0)
-    0x00,0x10,0x00,0x00,        // DATA SIZE (4096)
+    0x00,0x0F,0x00,0x00,        // DATA SIZE (3840 = 64 rows x 60 bytes)
     0x13,0x0B,0x00,0x00,        // HORIZONTAL RESOLUTION in DOTS PER METRE (calculated from 72dpi)
     0x13,0x0B,0x00,0x00,        // VERTICAL RESOLUTION in DOTS PER METRE (calculated from 72dpi)
     0x02,0x00,0x00,0x00,        // NO. COLOURS IN THE PALETTE
@@ -186,16 +186,17 @@ char DIB_V5_HEADER[124] = {
 };
 
 // This CLT contains two colours: white and black
-// (plus an optional 'LCD green' alternative for white)
 const char BMP_CLT_WHITE[8] = {
     0xFF,0xFF,0xFF,0x00,        // WHITE IN BGRA
     0x00,0x00,0x00,0x00         // BLACK IN BGRA
 };
 
+// This CLT contains two colours: 'LCD Olive' and black
 const char BMP_CLT_LCD[8] = {
     0x70,0x9D,0xA8,0x00,        // LCD GREEN IN BGRA
     0x00,0x00,0x00,0x00         // BLACK IN BGRA
 };
+
 
 /*
     MAIN ROUTINE
