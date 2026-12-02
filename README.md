@@ -62,7 +62,7 @@ I've included in the code’s colour look-up data, pixel colouring for that old-
 
 ![Converted sample in LCD colouring](./images/lcd.bmp)
 
-Just comment out the `WHITE` line in the code, and uncomment the `LCD` line.
+Just add the flag `--lcd` to the command line.
 
 ## Release Notes
 
