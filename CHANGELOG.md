@@ -10,6 +10,7 @@
     - Make the settings a `struct` rather than separate files.
     - Report and mitigate extra, unrequired arguments.
     - Check heap allocations properly.
+    - Better file IO error handling.
     - Remove an unwanted single-pixel shift on scaled output.
     - Correct BMP header size values for raw output.
     - Fix typos and other presentation issues.
