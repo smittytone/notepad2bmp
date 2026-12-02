@@ -1,7 +1,17 @@
 # Release Notes
 
 - 0.5.0
-    - Bug fixes.
+    - Prevent output file overwrites, but add `--force` flag to permit overwrites.
+    - Add an `--lcd` flag to trigger LCD-style output.
+    - Only allow NC100 screenshot files, i.e., those with a single-character ASCII file extension, to be allowed as input.
+    - Check for and report truncated input files.
+    - Make the settings a `struct` rather than separate files.
+    - Report and mitigate extra, unrequired arguments.
+    - Check heap allocations properly.
+    - Remove a single-pixel shift on scaled output.
+    - Correct BMP header size values for raw output.
+    - Fix typos and other presentation issues.
+    - Correctly output errors to `stderr`.
 - 0.4.0
     - Migrate arg parsing to `getopt_long()`.
     - Separate out conversion code into a function.
