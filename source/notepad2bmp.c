@@ -59,10 +59,13 @@
 #define DIB_V5_HEADER_V_RESOLUTION_INDEX        28
 
 #define ERROR_NONE                              0
-#define ERROR_OPEN_SOURCE_FILE                  1
-#define ERROR_OPEN_BMP_FILE                     2
+#define ERROR_COULD_NOT_OPEN_SOURCE_FILE        1
+#define ERROR_COULD_NOT_CLOSE_SOURCE_FILE       2
 #define ERROR_FILE_OVERWRITE_DISALLOWED         3
-#define ERROR_NOT_NC100_SCREENSHOT_FILE         4
+#define ERROR_COULD_NOT_OPEN_OUTPUT_FILE        4
+#define ERROR_COULD_NOT_WRITE_OUTPUT_FILE       5
+#define ERROR_COULD_NOT_CLOSE_OUTPUT_FILE       6
+#define ERROR_NOT_NC100_SCREENSHOT_FILE         7
 
 
 /*
@@ -78,7 +81,7 @@ typedef struct {
 /*
     FORWARD DECLARATIONS
 */
-void output_header_bytes(const char* data, FILE *outfile, unsigned int byteCount);
+int  output_header_bytes(const char* data, FILE *outfile, unsigned int byteCount);
 void scale(char* source, char* destination);
 int  convert(char* inpath, char* outpath, Settings* settings);
 int  fileExists(char* path);
@@ -227,8 +230,8 @@ int main (int argc, char *argv[] ) {
         {0, 0, NULL, 0}
     };
 
-    // Insufficient or too many args? Print help
-    if (argc < 2 || argc > 6 ) {
+    // Too few args? Print help
+    if (argc < 2) {
         show_help();
         exit(0);
     }
@@ -252,7 +255,11 @@ int main (int argc, char *argv[] ) {
                 exit(0);
             break;
             default:
-                fprintf(stderr, "[ERROR] Unknown option '%s'\n", argv[optind - 1]);
+                if (optopt != 0) {
+                    fprintf(stderr, "[ERROR] Unknown option '-%c'\n", optopt);
+                } else {
+                    fprintf(stderr, "[ERROR] Unknown option '%s'\n", argv[optind - 1]);
+                }
                 exit(1);
         }
     }
@@ -325,7 +332,9 @@ int main (int argc, char *argv[] ) {
     // Use the `convert()` function
     int error = convert(source_path, target_path, &settings);
     if (error != 0) {
-        bool is_source_error = (error == ERROR_OPEN_SOURCE_FILE || error == ERROR_NOT_NC100_SCREENSHOT_FILE);
+        bool is_source_error = (error == ERROR_COULD_NOT_OPEN_SOURCE_FILE ||
+                                error == ERROR_NOT_NC100_SCREENSHOT_FILE ||
+                                error == ERROR_COULD_NOT_CLOSE_SOURCE_FILE);
         show_error(error, is_source_error ? source_path : target_path);
     }
 
@@ -345,11 +354,14 @@ int main (int argc, char *argv[] ) {
         - outfile:   Pointer to open output file record.
         - byteCount: Number of bytes in the header data.
 */
-void output_header_bytes(const char* data, FILE* outfile, unsigned int byteCount) {
+int output_header_bytes(const char* data, FILE* outfile, unsigned int byteCount) {
 
     for (unsigned int i = 0 ; i < byteCount ; ++i) {
-        fputc(data[i], outfile);
+        int result = fputc(data[i], outfile);
+        if (result == EOF) return ERROR_COULD_NOT_WRITE_OUTPUT_FILE;
     }
+
+    return ERROR_NONE;
 }
 
 
@@ -403,9 +415,7 @@ void scale(char* source, char* target) {
         // Fill in the neighbours in the destination buffer
         for (unsigned int j = 0; j < 9 ; ++j) {
             char* neighbourPtr = destinationPtr + delta[j];
-            if (neighbourPtr < target + SCALED_DATA_SIZE) {
-                *neighbourPtr = byte;
-            }
+            *neighbourPtr = byte;
         }
     }
 }
@@ -437,12 +447,12 @@ int convert(char* inpath, char* outpath, Settings* settings) {
 
     // Read in the Amstrad screen grab data
     infile = fopen(inpath, "rb");
-    if (infile == NULL) return ERROR_OPEN_SOURCE_FILE;
+    if (infile == NULL) return ERROR_COULD_NOT_OPEN_SOURCE_FILE;
 
     // FROM 0.5.0
     // If the target exists already, only overwrite if the user has allowed it
     if (fileExists(outpath) && settings->do_force == false) {
-        fclose(infile);
+        fclose(infile); // Ignore error here as we're erroring anyway
         return ERROR_FILE_OVERWRITE_DISALLOWED;
     }
 
@@ -463,11 +473,11 @@ int convert(char* inpath, char* outpath, Settings* settings) {
     }
 
     // Close the source file
-    fclose(infile);
+    if (fclose(infile) == EOF) return ERROR_COULD_NOT_CLOSE_SOURCE_FILE;
 
     // Open for output
     outfile = fopen(outpath, "wb");
-    if (outfile == NULL) return ERROR_OPEN_BMP_FILE;
+    if (outfile == NULL) return ERROR_COULD_NOT_OPEN_OUTPUT_FILE;
 
     if (settings->do_scale) {
         // Change standard BMP header values to match the scaled image
@@ -494,9 +504,12 @@ int convert(char* inpath, char* outpath, Settings* settings) {
     }
 
     // Write out the BMP headers in order
-    output_header_bytes(BMP_HEADER, outfile, 14);
-    output_header_bytes(DIB_V5_HEADER, outfile, 124);
-    output_header_bytes(settings->do_lcd ? BMP_CLT_LCD : BMP_CLT_WHITE, outfile, 8);
+    int result = output_header_bytes(BMP_HEADER, outfile, 14);
+    if (result != ERROR_NONE) goto fail;
+    result = output_header_bytes(DIB_V5_HEADER, outfile, 124);
+    if (result != ERROR_NONE) goto fail;
+    result = output_header_bytes(settings->do_lcd ? BMP_CLT_LCD : BMP_CLT_WHITE, outfile, 8);
+    if (result != ERROR_NONE) goto fail;
 
     if (settings->do_scale) {
         // Upscale the image using nearest neighbour mode
@@ -504,7 +517,10 @@ int convert(char* inpath, char* outpath, Settings* settings) {
 
         // Write out the scaled data
         for (unsigned int i = 0 ; i < SCALED_DATA_SIZE ; ++i) {
-            fputc(scaled[i], outfile);
+            if (fputc(scaled[i], outfile) == EOF) {
+                result = ERROR_COULD_NOT_WRITE_OUTPUT_FILE;
+                goto fail;
+            }
         }
     } else {
         // Write out the raw data
@@ -514,15 +530,30 @@ int convert(char* inpath, char* outpath, Settings* settings) {
                 // Read in the byte from the bottom rather than the
                 // top of the array, as BMP reverses Amstrad's row order
                 uint8_t byte = original[(63 - row) * 64 + col];
-                fputc(byte, outfile);
+                if (fputc(byte, outfile) == EOF) {
+                    result = ERROR_COULD_NOT_WRITE_OUTPUT_FILE;
+                    goto fail;
+                }
             }
         }
     }
 
-    // Close the file now we're done
-    fclose(outfile);
+    // Close the file now we're done. A failure here usually means buffered
+    // data could not be flushed, so the file is incomplete: remove it
+    if (fclose(outfile) == EOF) {
+        remove(outpath);
+        return ERROR_COULD_NOT_CLOSE_OUTPUT_FILE;
+    }
 
     return ERROR_NONE;
+
+fail:
+    // FROM 0.5.0
+    // Don't leave a partially written BMP behind: it would be unusable, and
+    // would block a re-run unless `--force` is used
+    fclose(outfile); // Ignore error here as we're erroring anyway
+    remove(outpath);
+    return result;
 }
 
 
@@ -538,11 +569,20 @@ int convert(char* inpath, char* outpath, Settings* settings) {
 void show_error(int error_code, char* info) {
 
     switch(error_code) {
-        case ERROR_OPEN_SOURCE_FILE:
+        case ERROR_COULD_NOT_OPEN_SOURCE_FILE:
             fprintf(stderr, "[ERROR] Could not open Amstrad screenshot file %s\n", info);
             break;
-        case ERROR_OPEN_BMP_FILE:
+        case ERROR_COULD_NOT_CLOSE_SOURCE_FILE:
+            fprintf(stderr, "[ERROR] Could not close NC100 screenshot file %s\n", info);
+            break;
+        case ERROR_COULD_NOT_OPEN_OUTPUT_FILE:
             fprintf(stderr, "[ERROR] Could not create BMP file %s\n", info);
+            break;
+        case ERROR_COULD_NOT_WRITE_OUTPUT_FILE:
+            fprintf(stderr, "[ERROR] Could not fully write BMP file %s\n", info);
+            break;
+        case ERROR_COULD_NOT_CLOSE_OUTPUT_FILE:
+            fprintf(stderr, "[ERROR] Could not finish writing BMP file %s\n", info);
             break;
         case ERROR_FILE_OVERWRITE_DISALLOWED:
             fprintf(stderr, "[ERROR] Output file %s already exists -- use `--force` to overwrite\n", info);
