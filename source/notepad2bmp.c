@@ -661,7 +661,14 @@ void show_help(void) {
 
     fprintf(stdout, "notepad2bmp 0.5.0\n");
     fprintf(stdout, "Copyright © 2026, Tony Smith (@smittytone). Source code available under the MIT licence.\n\n");
-    fprintf(stdout, "Usage: notepad2bmp {source filename} [output filename] [-r/--rawsize] [-f/--force] [-l/--lcd]\n\n");
-    fprintf(stdout, "Notes: If no output filename is provided, the name of the source file is used.\n");
-    fprintf(stdout, "       If no output filename extension is provided, .bmp is added.\n");
+    fprintf(stdout, "USAGE:\n");
+    fprintf(stdout, "  notepad2bmp {source filename} [output filename] [options]\n\n");
+    fprintf(stdout, "OPTIONS:\n");
+    fprintf(stdout, "  -r | --rawsize    Output the screenshot at the source’s size.\n");
+    fprintf(stdout, "  -f | --force      Overwrite an existing file of the same name as the output.\n");
+    fprintf(stdout, "  -l | --lcd        Draw the screenshot with an LCD-style ‘olive’ style.\n");
+    fprintf(stdout, "  -h | --help       This help screen.\n\n");
+    fprintf(stdout, "NOTES:\n");
+    fprintf(stdout, "  If no output filename is provided, the name of the source file is used.\n");
+    fprintf(stdout, "  If no output filename extension is provided, .bmp is added.\n");
 }
