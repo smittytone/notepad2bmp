@@ -1,6 +1,6 @@
 # Release Notes
 
-- 0.5.0
+- 0.5.0 *2 December 2026*
     - Prevent output file overwrites, but add `--force` flag to permit overwrites.
     - Add an `--lcd` flag to trigger LCD-style output.
     - Only allow NC100 screenshot files, i.e., those with a single-character ASCII file extension, to be allowed as input.

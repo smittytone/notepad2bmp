@@ -578,7 +578,7 @@ void show_error(const int error_code, const char* info) {
 
     switch(error_code) {
         case ERROR_COULD_NOT_OPEN_SOURCE_FILE:
-            fprintf(stderr, "[ERROR] Could not open Amstrad screenshot file %s\n", info);
+            fprintf(stderr, "[ERROR] Could not open NC100 screenshot file %s\n", info);
             break;
         case ERROR_COULD_NOT_CLOSE_SOURCE_FILE:
             fprintf(stderr, "[ERROR] Could not close NC100 screenshot file %s\n", info);
