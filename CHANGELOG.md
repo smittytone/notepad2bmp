@@ -1,5 +1,7 @@
 # Release Notes
 
+- 0.5.0
+    - Bug fixes.
 - 0.4.0
     - Migrate arg parsing to `getopt_long()`.
     - Separate out conversion code into a function.

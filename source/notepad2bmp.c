@@ -1,9 +1,9 @@
 /*
     notepad2bmp
 
-    Copyright © 2025 Tony Smith. All rights reserved.
+    Copyright © 2026 Tony Smith. All rights reserved.
 
-    Version 0.4.0
+    Version 0.5.0
 
     MIT License
     Permission is hereby granted, free of charge, to any person obtaining a copy

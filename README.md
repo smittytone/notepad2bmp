@@ -1,4 +1,4 @@
-# Notepad2Bmp 0.4.0
+# Notepad2Bmp 0.5.0
 
 Convert Amstrad NC100 Notepad screenshots from their obscure internal format to a more useful one, [BMP](https://en.wikipedia.org/wiki/BMP_file_format). These can then be scaled in almost any modern graphics package and manipulated as required.
 
@@ -70,4 +70,4 @@ Please see [CHANGELOG.md](CHANGELOG.md).
 
 ## Legal
 
-This software copyright © 2025, Tony Smith (@smittytone). It is licensed under the terms of the [MIT Licence](LICENCE.md).
+This software copyright © 2026, Tony Smith (@smittytone). It is licensed under the terms of the [MIT Licence](LICENCE.md).
