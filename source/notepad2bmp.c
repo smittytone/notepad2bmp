@@ -303,14 +303,13 @@ int main (int argc, char *argv[] ) {
         // FROM 0.3.0
         // Use the source file as the basis for the destination file name
         // if no destination file name is provided.
-        // Determine the length of the source filename minus any extension
-        int length = 0;
-        const char* result = strchr(source_path, '.');
-        if (result != NULL) {
-            length = result - source_path;
-        } else {
-            length = strlen(source_path);
-        }
+        // Determine the length of the source path minus any extension.
+        // Only look for the extension's period in the file name, so that
+        // periods in directory names (eg. `./` or `my.files/`) are ignored
+        const char* name = strrchr(source_path, '/');
+        name = (name == NULL) ? source_path : name + 1;
+        const char* dot = strrchr(name, '.');
+        size_t length = (dot != NULL && dot > name) ? (size_t)(dot - source_path) : strlen(source_path);
 
         // Allocate zeroed memory for the name and write in the source
         // name and then append the standard file extension

@@ -5,10 +5,11 @@
     - Add an `--lcd` flag to trigger LCD-style output.
     - Only allow NC100 screenshot files, i.e., those with a single-character ASCII file extension, to be allowed as input.
     - Check for and report truncated input files.
+    - Correctly handle file paths containing full-stops, e.g., `my.files/shot.b`.
     - Make the settings a `struct` rather than separate files.
     - Report and mitigate extra, unrequired arguments.
     - Check heap allocations properly.
-    - Remove a single-pixel shift on scaled output.
+    - Remove an unwanted single-pixel shift on scaled output.
     - Correct BMP header size values for raw output.
     - Fix typos and other presentation issues.
     - Correctly output errors to `stderr`.
