@@ -31,6 +31,7 @@
 #include <string.h>
 #include <stdbool.h>
 #include <getopt.h>
+#include <unistd.h>
 
 
 /*
@@ -59,6 +60,18 @@
 #define ERROR_NONE                              0
 #define ERROR_OPEN_SOURCE_FILE                  1
 #define ERROR_OPEN_BMP_FILE                     2
+#define ERROR_FILE_OVERWRITE_DISALLOWED         3
+#define ERROR_NOT_NC100_SCREENSHOT_FILE         4
+
+
+/*
+    STRUCTURES
+ */
+typedef struct {
+    bool do_scale;
+    bool do_lcd;
+    bool do_force;
+} Settings;
 
 
 /*
@@ -66,7 +79,9 @@
 */
 void output_header_bytes(const char* data, FILE *outfile, unsigned int byteCount);
 void scale(char* source, char* destination);
-int  convert(char* inpath, char* outpath, bool do_scale);
+int  convert(char* inpath, char* outpath, Settings* settings);
+int  fileExists(char* path);
+bool hasNC100Extension(const char* path);
 void show_error(int error_code, char* info);
 void show_help(void);
 
@@ -172,12 +187,15 @@ char DIB_V5_HEADER[124] = {
 
 // This CLT contains two colours: white and black
 // (plus an optional 'LCD green' alternative for white)
-const char BMP_CLT[8] = {
-    //0x70,0x9D,0xA8,0x00,      // LCD GREEN IN BGRA
+const char BMP_CLT_WHITE[8] = {
     0xFF,0xFF,0xFF,0x00,        // WHITE IN BGRA
     0x00,0x00,0x00,0x00         // BLACK IN BGRA
 };
 
+const char BMP_CLT_LCD[8] = {
+    0x70,0x9D,0xA8,0x00,        // LCD GREEN IN BGRA
+    0x00,0x00,0x00,0x00         // BLACK IN BGRA
+};
 
 /*
     MAIN ROUTINE
@@ -188,39 +206,51 @@ int main (int argc, char *argv[] ) {
     // Replace many original vars
     char*       source_path = NULL;
     char*       target_path = NULL;
-    static int  do_scale = 1;
     int         option_index = 0;
     int         short_option = -1;
     bool        do_free_target_path = false;
     // Prevent error reporting by `getopt_long()`
                 opterr = 0;
+    // FROM 0.5.0
+    Settings settings = {
+        true, false, false
+    };
+
     // Define long options
     static struct option long_options[] = {
-        {"rawsize", no_argument, &do_scale, 0},
-        {"help", no_argument, NULL, 'h'},
+        {"rawsize", no_argument, NULL, 'r'},
+        {"lcd",     no_argument, NULL, 'l'},
+        {"force",   no_argument, NULL, 'f'},
+        {"help",    no_argument, NULL, 'h'},
         {0, 0, NULL, 0}
     };
 
     // Insufficient or too many args? Print help
-    if (argc < 2 || argc > 4 ) {
+    if (argc < 2 || argc > 6 ) {
         show_help();
         exit(0);
     }
 
     // Process args
     while (1) {
-        short_option = getopt_long(argc, argv, "rh", long_options, &option_index);
+        short_option = getopt_long(argc, argv, "lfrh", long_options, &option_index);
         if (short_option == -1) break;
         switch(short_option) {
             case 'r':
-                do_scale = 0;
+                settings.do_scale = false;
+            break;
+            case 'l':
+                settings.do_lcd = true;
+            break;
+            case 'f':
+                settings.do_force = true;
             break;
             case 'h':
                 show_help();
                 exit(0);
             break;
-            case '?':
-                printf("[ERROR] Unknown option '%c'\n", optopt);
+            default:
+                fprintf(stderr, "[ERROR] Unknown option '%s'\n", argv[optind - 1]);
                 exit(1);
         }
     }
@@ -235,10 +265,15 @@ int main (int argc, char *argv[] ) {
                 arg_count++;
             } else if (arg_count == 1) {
                 target_path = argv[optind++];
+                if (optind < argc) {
+                    // Further args, which will be ignored, so warn
+                    fprintf(stderr, "[WARNING] Source and target paths specified -- ignoring other arguments\n");
+                }
+                break;
             }
         }
     } else {
-        printf("[ERROR] Missing path to source screenshot\n");
+        fprintf(stderr, "[ERROR] Missing path to source screenshot\n");
         exit(1);
     }
 
@@ -254,6 +289,10 @@ int main (int argc, char *argv[] ) {
             // It does not end in '.bmp' so add it
             int target_len = strlen(target_path);
             char* tmp_target_path = calloc(target_len + 5, sizeof(char));
+            if (tmp_target_path == NULL) {
+                fprintf(stderr, "[ERROR] Could not create buffer for converted file\n");
+                exit(1);
+            }
             do_free_target_path = true;
             strcpy(tmp_target_path, target_path);
             strcpy(&tmp_target_path[target_len], ".bmp");
@@ -275,6 +314,10 @@ int main (int argc, char *argv[] ) {
         // Allocate zeroed memory for the name and write in the source
         // name and then append the standard file extension
         target_path = calloc(length + 5, sizeof(char));
+        if (target_path == NULL) {
+            fprintf(stderr, "[ERROR] Could not create buffer for converted file\n");
+            exit(1);
+        }
         do_free_target_path = true;
         strncpy(target_path, source_path, length);
         strcpy(&target_path[0] + length, ".bmp");
@@ -282,9 +325,10 @@ int main (int argc, char *argv[] ) {
 
     // FROM 0.4.0
     // Use the `convert()` function
-    int error = convert(source_path, target_path, do_scale);
+    int error = convert(source_path, target_path, &settings);
     if (error != 0) {
-        show_error(error, error == ERROR_OPEN_SOURCE_FILE ? source_path : target_path);
+        bool is_source_error = (error == ERROR_OPEN_SOURCE_FILE || error == ERROR_NOT_NC100_SCREENSHOT_FILE);
+        show_error(error, is_source_error ? source_path : target_path);
     }
 
     // Free the generated-path memory
@@ -318,8 +362,8 @@ void output_header_bytes(const char* data, FILE* outfile, unsigned int byteCount
     FROM 0.2.0
 
     - Parameters:
-        - data: Pointer to the raw bit per pixel data.
-        - dest: Pointer to the scaled byte per pixel data.
+        - source: Pointer to the raw bit per pixel data.
+        - target: Pointer to the scaled byte per pixel data.
 */
 void scale(char* source, char* target) {
 
@@ -353,7 +397,7 @@ void scale(char* source, char* target) {
 
         if (i % UNSCALED_WIDTH == 0) {
             // On a new row, so move the pointer on three whole rows
-            destinationPtr = target + (((i / UNSCALED_WIDTH) * SCALE_FACTOR) + 1) * SCALED_WIDTH;
+            destinationPtr = target + 1 + (((i / UNSCALED_WIDTH) * SCALE_FACTOR) + 1) * SCALED_WIDTH;
         } else {
             destinationPtr += 3;
         }
@@ -377,25 +421,45 @@ void scale(char* source, char* target) {
     - Parameters:
         - inpath:   Pointer to the path to the source file.
         - outpath:  Pointer to the path to the destination file.
-        - do_scale: Should the image be scaled too?
+        - settings: Pointer to conversion settings.
 
     - Returns: 0 on success or an error value.
  */
-int convert(char* inpath, char* outpath, bool do_scale) {
+int convert(char* inpath, char* outpath, Settings* settings) {
 
     char original[RAW_DATA_SIZE] = {0};
     char scaled[SCALED_DATA_SIZE] = {0};
     FILE* infile = NULL;
     FILE* outfile = NULL;
 
+    // FROM 0.5.0
+    // Only accept source files named `*.x`, where `x` is a single ASCII
+    // letter or digit, as saved by the NC100
+    if (!hasNC100Extension(inpath)) return ERROR_NOT_NC100_SCREENSHOT_FILE;
+
     // Read in the Amstrad screen grab data
-    infile = fopen (inpath, "rb");
+    infile = fopen(inpath, "rb");
     if (infile == NULL) return ERROR_OPEN_SOURCE_FILE;
 
+    // FROM 0.5.0
+    // If the target exists already, only overwrite if the user has allowed it
+    if (fileExists(outpath) && settings->do_force == false) {
+        fclose(infile);
+        return ERROR_FILE_OVERWRITE_DISALLOWED;
+    }
+
+    int warned = 0;
     for (unsigned int row = 0 ; row < 64 ; ++row) {
         for (int col = 0 ; col < 64 ; ++col) {
             // Ignore the four NC100 padding bytes per row
             int byte = fgetc(infile);
+            if (byte == EOF && warned == 0) {
+                // File is truncated -- issue warning. Black lines on the output
+                // file will convey there's a problem
+                int size = row * 64 + col;
+                fprintf(stderr, "[WARNING] file %s is truncated (%d vs 4096 bytes)\n", inpath, size);
+                warned = 1;
+            }
             if (col < 60) original[row * 64 + col] = byte;
         }
     }
@@ -404,10 +468,10 @@ int convert(char* inpath, char* outpath, bool do_scale) {
     fclose(infile);
 
     // Open for output
-    outfile = fopen (outpath, "wb");
+    outfile = fopen(outpath, "wb");
     if (outfile == NULL) return ERROR_OPEN_BMP_FILE;
 
-    if (do_scale) {
+    if (settings->do_scale) {
         // Change standard BMP header values to match the scaled image
         unsigned int size = SCALED_DATA_SIZE + BMP_V5_HEADER_DATA_SIZE;
         BMP_HEADER[BMP_HEADER_FILE_SIZE_INDEX]     = (char)(size & 0xFF);;
@@ -434,9 +498,9 @@ int convert(char* inpath, char* outpath, bool do_scale) {
     // Write out the BMP headers in order
     output_header_bytes(BMP_HEADER, outfile, 14);
     output_header_bytes(DIB_V5_HEADER, outfile, 124);
-    output_header_bytes(BMP_CLT, outfile, 8);
+    output_header_bytes(settings->do_lcd ? BMP_CLT_LCD : BMP_CLT_WHITE, outfile, 8);
 
-    if (do_scale) {
+    if (settings->do_scale) {
         // Upscale the image using nearest neighbour mode
         scale(original, scaled);
 
@@ -477,14 +541,68 @@ void show_error(int error_code, char* info) {
 
     switch(error_code) {
         case ERROR_OPEN_SOURCE_FILE:
-            printf("ERROR] Could not open Amstrad screenshot file %s\n", info);
+            fprintf(stderr, "[ERROR] Could not open Amstrad screenshot file %s\n", info);
             break;
         case ERROR_OPEN_BMP_FILE:
-            printf("ERROR] Could not create BMP file %s\n", info);
+            fprintf(stderr, "[ERROR] Could not create BMP file %s\n", info);
+            break;
+        case ERROR_FILE_OVERWRITE_DISALLOWED:
+            fprintf(stderr, "[ERROR] Output file %s already exists -- use `--force` to overwrite\n", info);
+            break;
+        case ERROR_NOT_NC100_SCREENSHOT_FILE:
+            fprintf(stderr, "[ERROR] %s is not an NC100 screenshot file (expected a single-character extension, e.g., `.a`)\n", info);
             break;
         default:
-            printf("ERROR] Unknown.\n");
+            fprintf(stderr, "[ERROR] Unknown.\n");
     }
+}
+
+
+/*
+    Check if a file is present.
+
+    FROM 0.5.0
+
+    - Parameters:
+        - path: The path to the file.
+
+    - Returns: 1 if the file exists, otherwise 0.
+ */
+int fileExists(char* path) {
+
+    return (access(path, F_OK) == 0) ? 1 : 0;
+}
+
+
+/*
+    Check that a path names an NC100 screenshot file, i.e., its file name
+    ends in a period followed by exactly one ASCII letter or digit.
+
+    FROM 0.5.0
+
+    - Parameters:
+        - path: The path to the file.
+
+    - Returns: `true` if the extension is valid, otherwise `false`.
+ */
+bool hasNC100Extension(const char* path) {
+
+    // Find the final period -- no period means no extension
+    const char* dot = strrchr(path, '.');
+    if (dot == NULL) return false;
+
+    // The period must be in the file name, not in a directory name, and
+    // must not be the file name's first character (ie. a dotfile)
+    const char* name = strrchr(path, '/');
+    name = (name == NULL) ? path : name + 1;
+    if (dot <= name) return false;
+
+    // Exactly one character must follow the period...
+    char ext = dot[1];
+    if (ext == '\0' || dot[2] != '\0') return false;
+
+    // ...and it must be an ASCII letter or digit
+    return (ext >= 'a' && ext <= 'z') || (ext >= 'A' && ext <= 'Z') || (ext >= '0' && ext <= '9');
 }
 
 
@@ -495,9 +613,9 @@ void show_error(int error_code, char* info) {
 */
 void show_help(void) {
 
-    printf("notepad2bmp 0.4.0\n");
-    printf("Copyright © 2025, Tony Smith (@smittytone). Source code available under the MIT licence.\n\n");
-    printf("Usage: notepad2bmp {source filename} [output filename] [-r/--rawsize]\n\n");
-    printf("Notes: If no output filename is provided, the name of the source file is used.\n");
-    printf("       If no output filename extension is provided, .bmp is added.\n");
+    fprintf(stdout, "notepad2bmp 0.5.0\n");
+    fprintf(stdout, "Copyright © 2026, Tony Smith (@smittytone). Source code available under the MIT licence.\n\n");
+    fprintf(stdout, "Usage: notepad2bmp {source filename} [output filename] [-r/--rawsize] [-f/--force] [-l/--lcd]\n\n");
+    fprintf(stdout, "Notes: If no output filename is provided, the name of the source file is used.\n");
+    fprintf(stdout, "       If no output filename extension is provided, .bmp is added.\n");
 }
