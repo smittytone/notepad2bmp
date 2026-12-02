@@ -81,12 +81,12 @@ typedef struct {
 /*
     FORWARD DECLARATIONS
 */
-int  output_header_bytes(const char* data, FILE *outfile, unsigned int byteCount);
-void scale(char* source, char* destination);
-int  convert(char* inpath, char* outpath, Settings* settings);
-int  fileExists(char* path);
+int  output_header_bytes(const char* data, FILE *outfile, const unsigned int byteCount);
+void scale(const char* source, char* destination);
+int  convert(const char* inpath, const char* outpath, const Settings* settings);
+int  fileExists(const char* path);
 bool hasNC100Extension(const char* path);
-void show_error(int error_code, char* info);
+void show_error(const int error_code, const char* info);
 void show_help(void);
 
 
@@ -100,7 +100,7 @@ void show_help(void);
 
     For more on the BMP format see https://en.wikipedia.org/wiki/BMP_file_format
 */
-char BMP_HEADER[14] = {
+const char BMP_HEADER[14] = {
     0x42,0x4D,                  // TYPE (BM)
     0x92,0x0F,0x00,0x00,        // FILE SIZE (3840+14+124+8)
     0x00,0x00,0x00,0x00,        // RESERVED
@@ -108,7 +108,7 @@ char BMP_HEADER[14] = {
 };
 
 /*
-char DIB_V1_HEADER[40] = {
+const char DIB_V1_HEADER[40] = {
     0x28,0x00,0x00,0x00,        // HEADER SIZE (40 bytes)
     0xE0,0x01,0x00,0x00,        // IMAGE WIDTH (480)
     0x40,0x00,0x00,0x00,        // IMAGE HEIGHT (64)
@@ -122,7 +122,7 @@ char DIB_V1_HEADER[40] = {
     0x00,0x00,0x00,0x00         // IMPORTANT COLOURS (0 = ALL)
 };
 
-char DIB_V4_HEADER[108] = {
+const char DIB_V4_HEADER[108] = {
     0x6C,0x00,0x00,0x00,        // HEADER SIZE (108 bytes)
     0xE0,0x01,0x00,0x00,        // IMAGE WIDTH (480)
     0x40,0x00,0x00,0x00,        // IMAGE HEIGHT (64)
@@ -154,7 +154,7 @@ char DIB_V4_HEADER[108] = {
 };
 */
 
-char DIB_V5_HEADER[124] = {
+const char DIB_V5_HEADER[124] = {
     0x7C,0x00,0x00,0x00,        // HEADER SIZE (124 bytes)
     0xE0,0x01,0x00,0x00,        // IMAGE WIDTH (480)
     0x40,0x00,0x00,0x00,        // IMAGE HEIGHT (64)
@@ -354,7 +354,7 @@ int main (int argc, char *argv[] ) {
         - outfile:   Pointer to open output file record.
         - byteCount: Number of bytes in the header data.
 */
-int output_header_bytes(const char* data, FILE* outfile, unsigned int byteCount) {
+int output_header_bytes(const char* data, FILE* outfile, const unsigned int byteCount) {
 
     for (unsigned int i = 0 ; i < byteCount ; ++i) {
         int result = fputc(data[i], outfile);
@@ -375,7 +375,7 @@ int output_header_bytes(const char* data, FILE* outfile, unsigned int byteCount)
         - source: Pointer to the raw bit per pixel data.
         - target: Pointer to the scaled byte per pixel data.
 */
-void scale(char* source, char* target) {
+void scale(const char* source, char* target) {
 
     // Buffer for the bit-per-pixel to byte-per-pixel conversion
     char tmp[UNSCALED_DATA_SIZE] = {0};
@@ -433,7 +433,7 @@ void scale(char* source, char* target) {
 
     - Returns: 0 on success or an error value.
  */
-int convert(char* inpath, char* outpath, Settings* settings) {
+int convert(const char* inpath, const char* outpath, const Settings* settings) {
 
     char original[RAW_DATA_SIZE] = {0};
     char scaled[SCALED_DATA_SIZE] = {0};
@@ -479,34 +479,42 @@ int convert(char* inpath, char* outpath, Settings* settings) {
     outfile = fopen(outpath, "wb");
     if (outfile == NULL) return ERROR_COULD_NOT_OPEN_OUTPUT_FILE;
 
+    // FROM 0.5.0
+    // Work on per-conversion copies of the stock headers, so that changes made
+    // for one conversion (e.g., scaling) don't leak into the next
+    char bmp_header[sizeof(BMP_HEADER)];
+    char dib_header[sizeof(DIB_V5_HEADER)];
+    memcpy(bmp_header, BMP_HEADER, sizeof(BMP_HEADER));
+    memcpy(dib_header, DIB_V5_HEADER, sizeof(DIB_V5_HEADER));
+
     if (settings->do_scale) {
         // Change standard BMP header values to match the scaled image
         unsigned int size = SCALED_DATA_SIZE + BMP_V5_HEADER_DATA_SIZE;
-        BMP_HEADER[BMP_HEADER_FILE_SIZE_INDEX]     = (char)(size & 0xFF);;
-        BMP_HEADER[BMP_HEADER_FILE_SIZE_INDEX + 1] = (char)((size & 0xFF00) >> 8);;
-        BMP_HEADER[BMP_HEADER_FILE_SIZE_INDEX + 2] = (char)((size & 0xFF0000) >> 16);;
+        bmp_header[BMP_HEADER_FILE_SIZE_INDEX]     = (char)(size & 0xFF);
+        bmp_header[BMP_HEADER_FILE_SIZE_INDEX + 1] = (char)((size & 0xFF00) >> 8);
+        bmp_header[BMP_HEADER_FILE_SIZE_INDEX + 2] = (char)((size & 0xFF0000) >> 16);
 
-        DIB_V5_HEADER[DIB_V5_HEADER_WIDTH_INDEX]      = (char)(SCALED_WIDTH & 0xFF);
-        DIB_V5_HEADER[DIB_V5_HEADER_WIDTH_INDEX + 1]  = (char)((SCALED_WIDTH & 0xFF00) >> 8);
-        DIB_V5_HEADER[DIB_V5_HEADER_HEIGHT_INDEX]     = (char)SCALED_HEIGHT;
+        dib_header[DIB_V5_HEADER_WIDTH_INDEX]      = (char)(SCALED_WIDTH & 0xFF);
+        dib_header[DIB_V5_HEADER_WIDTH_INDEX + 1]  = (char)((SCALED_WIDTH & 0xFF00) >> 8);
+        dib_header[DIB_V5_HEADER_HEIGHT_INDEX]     = (char)SCALED_HEIGHT;
 
-        DIB_V5_HEADER[DIB_V5_HEADER_BITS_PER_PIXEL_INDEX] = 8;
+        dib_header[DIB_V5_HEADER_BITS_PER_PIXEL_INDEX] = 8;
 
         size = SCALED_DATA_SIZE;
-        DIB_V5_HEADER[DIB_V5_HEADER_DATA_SIZE_INDEX]     = (char)(size & 0xFF);
-        DIB_V5_HEADER[DIB_V5_HEADER_DATA_SIZE_INDEX + 1] = (char)((size & 0xFF00) >> 8);
-        DIB_V5_HEADER[DIB_V5_HEADER_DATA_SIZE_INDEX + 2] = (char)((size & 0xFF0000) >> 16);
+        dib_header[DIB_V5_HEADER_DATA_SIZE_INDEX]     = (char)(size & 0xFF);
+        dib_header[DIB_V5_HEADER_DATA_SIZE_INDEX + 1] = (char)((size & 0xFF00) >> 8);
+        dib_header[DIB_V5_HEADER_DATA_SIZE_INDEX + 2] = (char)((size & 0xFF0000) >> 16);
 
-        DIB_V5_HEADER[DIB_V5_HEADER_H_RESOLUTION_INDEX]     = 0x38;
-        DIB_V5_HEADER[DIB_V5_HEADER_H_RESOLUTION_INDEX + 1] = 0x21;
-        DIB_V5_HEADER[DIB_V5_HEADER_V_RESOLUTION_INDEX]     = 0x38;
-        DIB_V5_HEADER[DIB_V5_HEADER_V_RESOLUTION_INDEX + 1] = 0x21;
+        dib_header[DIB_V5_HEADER_H_RESOLUTION_INDEX]     = 0x38;
+        dib_header[DIB_V5_HEADER_H_RESOLUTION_INDEX + 1] = 0x21;
+        dib_header[DIB_V5_HEADER_V_RESOLUTION_INDEX]     = 0x38;
+        dib_header[DIB_V5_HEADER_V_RESOLUTION_INDEX + 1] = 0x21;
     }
 
     // Write out the BMP headers in order
-    int result = output_header_bytes(BMP_HEADER, outfile, 14);
+    int result = output_header_bytes(bmp_header, outfile, sizeof(bmp_header));
     if (result != ERROR_NONE) goto fail;
-    result = output_header_bytes(DIB_V5_HEADER, outfile, 124);
+    result = output_header_bytes(dib_header, outfile, sizeof(dib_header));
     if (result != ERROR_NONE) goto fail;
     result = output_header_bytes(settings->do_lcd ? BMP_CLT_LCD : BMP_CLT_WHITE, outfile, 8);
     if (result != ERROR_NONE) goto fail;
@@ -566,7 +574,7 @@ fail:
         - error_code: The error to report.
         - info:       Pointer to extra message data
 */
-void show_error(int error_code, char* info) {
+void show_error(const int error_code, const char* info) {
 
     switch(error_code) {
         case ERROR_COULD_NOT_OPEN_SOURCE_FILE:
@@ -606,7 +614,7 @@ void show_error(int error_code, char* info) {
 
     - Returns: 1 if the file exists, otherwise 0.
  */
-int fileExists(char* path) {
+int fileExists(const char* path) {
 
     return (access(path, F_OK) == 0) ? 1 : 0;
 }
