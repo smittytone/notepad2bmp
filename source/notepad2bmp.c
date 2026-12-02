@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
+#include <strings.h>
 #include <stdbool.h>
 #include <getopt.h>
 #include <unistd.h>
@@ -282,13 +283,10 @@ int main (int argc, char *argv[] ) {
     if (target_path != NULL) {
         // FROM 0.3.0
         // Make sure the supplied destination file name ends in '.bmp'
-        if (strstr(target_path, ".bmp") == NULL) {
-            // NOTE Above call succeeds on first `.bmp` found, so we'll currently
-            //      not come here on files ending in, say, `.bmp.xxx`. We should
-            //      really check that the file ENDS in `.bmp`.
-
+        // (case-insensitively, so `shot.BMP` is not given a second extension)
+        size_t target_len = strlen(target_path);
+        if (target_len < 4 || strcasecmp(&target_path[target_len - 4], ".bmp") != 0) {
             // It does not end in '.bmp' so add it
-            int target_len = strlen(target_path);
             char* tmp_target_path = calloc(target_len + 5, sizeof(char));
             if (tmp_target_path == NULL) {
                 fprintf(stderr, "[ERROR] Could not create buffer for converted file\n");

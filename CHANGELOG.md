@@ -6,6 +6,7 @@
     - Only allow NC100 screenshot files, i.e., those with a single-character ASCII file extension, to be allowed as input.
     - Check for and report truncated input files.
     - Correctly handle file paths containing full-stops, e.g., `my.files/shot.b`.
+    - Correctly append `.bmp` to output file paths that lack it.
     - Make the settings a `struct` rather than separate files.
     - Report and mitigate extra, unrequired arguments.
     - Check heap allocations properly.
